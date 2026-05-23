@@ -149,7 +149,7 @@ function selectOption() {
   const qid    = $item.data('qid') || $item.attr('qid');
 
   // 1) Store QID
-  if (qid) $('#person_QID').val(qid);
+  $('#person_QID').val(qid || '');
 
   // 2) Toggle selection (and A11y)
   $items.removeClass('selected').addClass('option').attr('aria-selected', 'false');
@@ -315,16 +315,32 @@ function handleSearchResponse (data){
   lastResults = normalizeMatcherResponse(data);
   if (!lastResults.length) return;
 
+  renderSearchResponses(true);
+}
+
+function renderSearchResponses(autoSelect) {
   $("#possible_match").show();
   const $responses = $('#responses').empty();
+  const filteredResults = filterResultsByEnteredDates(lastResults);
+  const selectedQid = $('#person_QID').val();
+  const selectedIsVisible = selectedQid && filteredResults.some(item => item.qitem === selectedQid);
 
-  const $new = $('<li/>', { class:'block-2 selected new-item', text:'New item' }).on('click', selectOption);
+  if (!selectedIsVisible) {
+    $('#person_QID').val('');
+  }
+
+  const $new = $('<li/>', {
+    class: `block-2 new-item${selectedIsVisible ? '' : ' selected'}`,
+    text:'New item'
+  }).on('click', selectOption);
   $responses.append($new[0]);
 
+  renderMatchFilterNote(filteredResults.length, lastResults.length);
+
   const frag = document.createDocumentFragment();
-  for (const item of lastResults) {
+  for (const item of filteredResults) {
     const li = document.createElement('li');
-    li.className = 'block-2 option';
+    li.className = `block-2 option${item.qitem === selectedQid ? ' selected' : ''}`;
     li.setAttribute('qid', item.qitem);
     if (item.imageThumb){
       li.style.backgroundImage = `url('${item.imageThumb}')`;
@@ -345,7 +361,29 @@ function handleSearchResponse (data){
   }
   $responses[0].appendChild(frag);
 
-  tryAutoSelectFromForm();
+  if (autoSelect) {
+    tryAutoSelectFromForm();
+  }
+}
+
+function renderMatchFilterNote(visibleCount, totalCount) {
+  let $note = $('#match-filter-note');
+  if (!$note.length) {
+    $note = $('<div/>', {
+      id: 'match-filter-note',
+      class: 'match-filter-note',
+      'aria-live': 'polite'
+    });
+    $('#responses').before($note);
+  }
+
+  const hasDateFilter = !!currentDateFilters().dob || !!currentDateFilters().dod;
+  if (!hasDateFilter || visibleCount === totalCount) {
+    $note.text('');
+    return;
+  }
+
+  $note.text(`Showing ${visibleCount} of ${totalCount} matches after date filtering.`);
 }
 
 function tryAutoSelectFromForm() {
@@ -363,7 +401,7 @@ function tryAutoSelectFromForm() {
   if (!pids.length) return;
 
   let best = null, bestScore = 0;
-  for (const item of lastResults) {
+  for (const item of filterResultsByEnteredDates(lastResults)) {
     const ext = item.external || {};
     let s = 0;
     for (const pid of pids) if ((ext[pid] || []).includes(wanted[pid])) s++;
@@ -388,6 +426,9 @@ $('#age').on('input', function(){
 $('#dob, #dod, #ref_pubdate').on('input change', function(){
   updateDeathDatePreview();
   updateBirthYearPreview();
+  if (lastResults.length) {
+    renderSearchResponses(false);
+  }
 });
 
 function parseDateForBirthPreview(raw) {
@@ -463,6 +504,51 @@ function formatYearMonth(date) {
 
 function formatIsoDate(date) {
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+function dateFilterFromParsed(parsed) {
+  if (!parsed || !parsed.date) return null;
+  return {
+    year: parsed.date.getFullYear(),
+    month: parsed.accuracy >= 10 ? parsed.date.getMonth() + 1 : null,
+    day: parsed.accuracy >= 11 ? parsed.date.getDate() : null
+  };
+}
+
+function currentDateFilters() {
+  const dobRaw = ($('#dob').val() || '').trim();
+  const dodRaw = ($('#dod').val() || '').trim();
+  const pubRaw = ($('#ref_pubdate').val() || '').trim();
+  const circaDob = dobRaw.match(/^(?:ca\.?|c\.?|circa|approx\.?|approximately)\s*([12]\d{3})$/i);
+
+  return {
+    dob: circaDob
+      ? { year: Number(circaDob[1]), month: null, day: null }
+      : dateFilterFromParsed(parseDateForBirthPreview(dobRaw)),
+    dod: dateFilterFromParsed(deathDateAnchorFromInput(dodRaw, pubRaw))
+  };
+}
+
+function candidateDateMatchesFilter(candidateRaw, filter) {
+  if (!filter || !candidateRaw) return true;
+  const candidate = parseDateForBirthPreview(candidateRaw);
+  if (!candidate) return true;
+
+  const date = candidate.date;
+  if (date.getFullYear() !== filter.year) return false;
+  if (filter.month !== null && date.getMonth() + 1 !== filter.month) return false;
+  if (filter.day !== null && date.getDate() !== filter.day) return false;
+  return true;
+}
+
+function filterResultsByEnteredDates(results) {
+  const filters = currentDateFilters();
+  if (!filters.dob && !filters.dod) return results;
+
+  return results.filter(item =>
+    candidateDateMatchesFilter(item.dateOfBirth, filters.dob) &&
+    candidateDateMatchesFilter(item.dateOfDeath, filters.dod)
+  );
 }
 
 function startOfLocalDay(date) {

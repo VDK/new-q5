@@ -205,6 +205,12 @@ ul#responses > li.selected{
 	cursor: auto;
 	background-color: darkgrey;
 }
+.match-filter-note {
+  min-height: 1.4em;
+  margin: 0 0 0.5rem;
+  font-size: 10pt;
+  color: #555;
+}
 ul#responses > li > img.response_image{
 	float:left;
 	margin-left:-110px;
