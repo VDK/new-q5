@@ -456,13 +456,16 @@ SPARQL;
 		    }
 
 		    $sparql = "
-		SELECT ?item ?itemLabel ?occupation ?occupationLabel ?country ?countryLabel ?dob ?dod ?image ?desc ?sitelinks ?isSportsPerson ?hasOrcid ?hasPeerageId $selectExt
+		SELECT ?item ?itemLabel ?occupation ?occupationLabel ?country ?countryLabel ?dob ?dod ?floruit ?workPeriodStart ?workPeriodEnd ?image ?desc ?sitelinks ?isSportsPerson ?hasOrcid ?hasPeerageId $selectExt
 		WHERE {
 		  VALUES ?item { wd:" . implode(' wd:', $qids) . " }
 		  OPTIONAL { ?item wdt:P106 ?occupation. }
 		  OPTIONAL { ?item wdt:P27  ?country. }
 		  OPTIONAL { ?item wdt:P569 ?dob. }
 		  OPTIONAL { ?item wdt:P570 ?dod. }
+		  OPTIONAL { ?item wdt:P1317 ?floruit. }
+		  OPTIONAL { ?item wdt:P2031 ?workPeriodStart. }
+		  OPTIONAL { ?item wdt:P2032 ?workPeriodEnd. }
 		  OPTIONAL { ?item wdt:P18  ?image. }
 		  OPTIONAL { ?item wikibase:sitelinks ?sitelinks. }
 		  OPTIONAL {
@@ -505,6 +508,9 @@ SPARQL;
 		                'countries'    => [],
 		                'dateOfBirth' => null,
 		                'dateOfDeath' => null,
+		                'floruit' => null,
+		                'workPeriodStart' => null,
+		                'workPeriodEnd' => null,
 		                'image'       => null,
 		                'imageThumb'  => null,
 		                'sitelinks'    => 0,
@@ -569,6 +575,15 @@ SPARQL;
 		        }
 		        if (!empty($b['dod']['value'])) {
 		            $grouped[$qid]['dateOfDeath'] = substr($b['dod']['value'], 0, 10);
+		        }
+		        if (!empty($b['floruit']['value'])) {
+		            $grouped[$qid]['floruit'] = substr($b['floruit']['value'], 0, 10);
+		        }
+		        if (!empty($b['workPeriodStart']['value'])) {
+		            $grouped[$qid]['workPeriodStart'] = substr($b['workPeriodStart']['value'], 0, 10);
+		        }
+		        if (!empty($b['workPeriodEnd']['value'])) {
+		            $grouped[$qid]['workPeriodEnd'] = substr($b['workPeriodEnd']['value'], 0, 10);
 		        }
 
 		        // image + thumb

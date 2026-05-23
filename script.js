@@ -349,10 +349,9 @@ function renderSearchResponses(autoSelect) {
       li.setAttribute('image','true');
     }
     let html = `<a target="_blank" href="https://wikidata.org/wiki/${esc(item.qitem)}">${esc(item.itemLabel || item.qitem)}</a>`;
-    if (item.dateOfBirth || item.dateOfDeath){
-      const y1 = item.dateOfBirth ? new Date(item.dateOfBirth).getFullYear() : '';
-      const y2 = item.dateOfDeath ? new Date(item.dateOfDeath).getFullYear() : '';
-      html += ` (${esc(y1)}${y2 ? '-' + esc(y2) : ''})`;
+    const years = candidateYearLabel(item);
+    if (years){
+      html += ` (${esc(years)})`;
     }
     if (item.description_suggest_en_noun) html += ' ' + esc(item.description_suggest_en_noun);
     li.innerHTML = html;
@@ -541,14 +540,63 @@ function candidateDateMatchesFilter(candidateRaw, filter) {
   return true;
 }
 
+function yearFromDateString(raw) {
+  const parsed = parseDateForBirthPreview(raw);
+  return parsed ? parsed.date.getFullYear() : null;
+}
+
+function candidateLifeBounds(item) {
+  const years = [
+    yearFromDateString(item.dateOfBirth),
+    yearFromDateString(item.dateOfDeath),
+    yearFromDateString(item.floruit),
+    yearFromDateString(item.workPeriodStart),
+    yearFromDateString(item.workPeriodEnd)
+  ].filter(year => year !== null);
+
+  if (!years.length) return null;
+
+  return {
+    earliest: Math.min(...years),
+    latest: Math.max(...years)
+  };
+}
+
+function candidateHasLifeEvidenceForYear(item, filter) {
+  if (!filter) return true;
+  const bounds = candidateLifeBounds(item);
+  if (!bounds) return true;
+  const year = filter.year;
+  return bounds.earliest <= year && bounds.latest >= year;
+}
+
 function filterResultsByEnteredDates(results) {
   const filters = currentDateFilters();
   if (!filters.dob && !filters.dod) return results;
 
   return results.filter(item =>
     candidateDateMatchesFilter(item.dateOfBirth, filters.dob) &&
-    candidateDateMatchesFilter(item.dateOfDeath, filters.dod)
+    candidateDateMatchesFilter(item.dateOfDeath, filters.dod) &&
+    candidateHasLifeEvidenceForYear(item, filters.dob) &&
+    candidateHasLifeEvidenceForYear(item, filters.dod)
   );
+}
+
+function candidateYearLabel(item) {
+  const birthYear = yearFromDateString(item.dateOfBirth);
+  const deathYear = yearFromDateString(item.dateOfDeath);
+  if (birthYear || deathYear) {
+    return `${birthYear || ''}${deathYear ? '-' + deathYear : ''}`;
+  }
+
+  const workStart = yearFromDateString(item.workPeriodStart);
+  const workEnd = yearFromDateString(item.workPeriodEnd);
+  if (workStart || workEnd) {
+    return `work ${workStart || ''}${workEnd ? '-' + workEnd : ''}`;
+  }
+
+  const floruit = yearFromDateString(item.floruit);
+  return floruit ? `fl. ${floruit}` : '';
 }
 
 function startOfLocalDay(date) {
