@@ -233,16 +233,7 @@ $('#fullname').on('change', function () {
   const full = $(this).val().trim();
   if (!full) return;
 
-  // 0. run the main srsearch request (unchanged)
-  const extp = getActiveExternalPids();
-  $.getJSON('controllers/query.php', {
-    srsearch: full,
-    extp: extp.join(','),
-    offset: 0,
-    limit: 15
-  })
-  .done(handleSearchResponse)
-  .fail(err => console.error('srsearch fail', err));
+  loadSearchMatches(full, 0, false);
 
   // 1. split into given names + surname locally
   const { givenParts, surname } = splitNamePartsJS(full);
@@ -304,6 +295,14 @@ $('#fullname').on('change', function () {
 
 
 let lastResults = [];
+let searchState = {
+  term: '',
+  offset: 0,
+  limit: 15,
+  totalHits: 0,
+  hasMore: false,
+  loading: false
+};
 
 function normalizeMatcherResponse(data) {
   if (Array.isArray(data)) return data;
@@ -311,11 +310,71 @@ function normalizeMatcherResponse(data) {
   return data.matches;
 }
 
-function handleSearchResponse (data){
-  lastResults = normalizeMatcherResponse(data);
+function normalizeSearchMeta(data, append) {
+  if (!data || Array.isArray(data)) {
+    const count = Array.isArray(data) ? data.length : 0;
+    return {
+      offset: append ? searchState.offset : 0,
+      limit: count,
+      totalHits: append ? searchState.totalHits : count,
+      hasMore: false
+    };
+  }
+
+  return {
+    offset: parseInt(data.offset, 10) || 0,
+    limit: parseInt(data.limit, 10) || 0,
+    totalHits: parseInt(data.totalHits, 10) || 0,
+    hasMore: data.hasMore === true
+  };
+}
+
+function mergeSearchResults(existing, incoming) {
+  const seen = new Set();
+  const merged = [];
+  for (const item of existing.concat(incoming)) {
+    if (!item || !item.qitem || seen.has(item.qitem)) continue;
+    seen.add(item.qitem);
+    merged.push(item);
+  }
+  return merged;
+}
+
+function loadSearchMatches(term, offset, append) {
+  if (searchState.loading) return;
+
+  const full = (term || '').trim();
+  if (!full) return;
+
+  searchState.loading = true;
+  searchState.term = full;
+  renderLoadMoreSearchControl();
+
+  const extp = getActiveExternalPids();
+  $.getJSON('controllers/query.php', {
+    srsearch: full,
+    extp: extp.join(','),
+    offset,
+    limit: searchState.limit
+  })
+  .done(data => handleSearchResponse(data, append))
+  .fail(err => console.error('srsearch fail', err))
+  .always(() => {
+    searchState.loading = false;
+    renderLoadMoreSearchControl();
+  });
+}
+
+function handleSearchResponse (data, append){
+  const matches = normalizeMatcherResponse(data);
+  const meta = normalizeSearchMeta(data, append);
+  lastResults = append ? mergeSearchResults(lastResults, matches) : matches;
+  searchState.offset = meta.offset + meta.limit;
+  searchState.totalHits = meta.totalHits;
+  searchState.hasMore = meta.hasMore;
   if (!lastResults.length) return;
 
-  renderSearchResponses(true);
+  renderSearchResponses(!append);
 }
 
 function renderSearchResponses(autoSelect) {
@@ -359,10 +418,37 @@ function renderSearchResponses(autoSelect) {
     frag.appendChild(li);
   }
   $responses[0].appendChild(frag);
+  renderLoadMoreSearchControl();
 
   if (autoSelect) {
     tryAutoSelectFromForm();
   }
+}
+
+function renderLoadMoreSearchControl() {
+  let $wrap = $('#load-more-search');
+  if (!$wrap.length) {
+    $wrap = $('<div/>', {
+      id: 'load-more-search',
+      class: 'load-more-search'
+    });
+    $('#responses').after($wrap);
+  }
+
+  $wrap.empty();
+  if (!searchState.hasMore && !searchState.loading) return;
+
+  const $button = $('<button/>', {
+    type: 'button',
+    class: 'button',
+    text: searchState.loading ? 'Loading...' : 'Load more search results',
+    disabled: searchState.loading
+  });
+
+  $button.on('click', function(){
+    loadSearchMatches(searchState.term || $('#fullname').val(), searchState.offset, true);
+  });
+  $wrap.append($button);
 }
 
 function renderMatchFilterNote(visibleCount, totalCount) {

@@ -211,6 +211,9 @@ ul#responses > li.selected{
   font-size: 10pt;
   color: #555;
 }
+.load-more-search {
+  margin: 0.75rem 0 1rem;
+}
 ul#responses > li > img.response_image{
 	float:left;
 	margin-left:-110px;
