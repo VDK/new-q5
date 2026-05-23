@@ -66,6 +66,7 @@ window.sendQS = function sendQS(){
     // wipe your UI fields that show title/lang/authors/pubdate
     $('#ref_title, #ref_lang, #ref_authors, #ref_pubdate').val('');
     $status && $status.text('');
+    refreshDatePreviews();
   }
 
   function fetchCitoid(url) {
@@ -82,6 +83,7 @@ window.sendQS = function sendQS(){
           $('#ref_authors').val((data.authors || []).join(', '));
           $('#ref_pubdate').val(data.pubdate || '');
           $status && $status.text('');
+          refreshDatePreviews();
         } else {
           clearOutput();
           $status && $status.text(data.error || 'No metadata found');
@@ -542,6 +544,11 @@ function updateDeathDatePreview() {
   }
 }
 
+function refreshDatePreviews() {
+  updateDeathDatePreview();
+  updateBirthYearPreview();
+}
+
 function approximateBirthPreview(anchor, age) {
   const derived = addYearsToDate(anchor.date, -age);
   const displayYear = derived.getMonth() < 6
@@ -607,8 +614,7 @@ function updateBirthYearPreview() {
   );
 }
 
-updateDeathDatePreview();
-updateBirthYearPreview();
+refreshDatePreviews();
 
 
    
