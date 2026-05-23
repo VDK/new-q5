@@ -691,3 +691,15 @@ legend.alias-title {
   border-color: #0072b2;
   background: #eef6ff;
 }
+
+.date-preview {
+  min-height: 1.4em;
+  margin: -0.6rem 0 0.8rem;
+  font-size: 10pt;
+  line-height: 1.35;
+  color: #555;
+}
+
+.date-preview.is-warning {
+  color: #8a5a00;
+}

@@ -378,9 +378,145 @@ function tryAutoSelectFromForm() {
 
 
 
-$('#age').on('keyup', function(){
+$('#age').on('input', function(){
   this.value = this.value.replace(/[^0-9]/gi, '');
+  updateBirthYearPreview();
 });
+
+$('#dob, #dod, #ref_pubdate').on('input change', updateBirthYearPreview);
+
+function parseDateForBirthPreview(raw) {
+  const value = String(raw || '').trim();
+  if (!value) return null;
+
+  let match = value.match(/^([12]\d{3})$/);
+  if (match) {
+    return {
+      date: new Date(Number(match[1]), 0, 1),
+      accuracy: 9,
+      label: match[1]
+    };
+  }
+
+  match = value.match(/^([12]\d{3})-(0[1-9]|1[0-2])$/);
+  if (match) {
+    return {
+      date: new Date(Number(match[1]), Number(match[2]) - 1, 1),
+      accuracy: 10,
+      label: value
+    };
+  }
+
+  match = value.match(/^([12]\d{3})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/);
+  if (match) {
+    return {
+      date: new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
+      accuracy: 11,
+      label: value
+    };
+  }
+
+  match = value.match(/^([A-Za-z]+)\s+([12]\d{3})$|^([12]\d{3})\s+([A-Za-z]+)$/);
+  if (match) {
+    const monthName = match[1] || match[4];
+    const year = Number(match[2] || match[3]);
+    const parsed = new Date(`${monthName} 1, ${year}`);
+    if (!Number.isNaN(parsed.getTime())) {
+      return {
+        date: parsed,
+        accuracy: 10,
+        label: `${monthName} ${year}`
+      };
+    }
+  }
+
+  const parsed = new Date(value);
+  if (!Number.isNaN(parsed.getTime())) {
+    return {
+      date: parsed,
+      accuracy: 11,
+      label: value
+    };
+  }
+
+  return null;
+}
+
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+function addYearsToDate(date, years) {
+  const next = new Date(date.getTime());
+  next.setFullYear(next.getFullYear() + years);
+  return next;
+}
+
+function formatYearMonth(date) {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}`;
+}
+
+function approximateBirthPreview(anchor, age) {
+  const derived = addYearsToDate(anchor.date, -age);
+  const displayYear = derived.getMonth() < 6
+    ? derived.getFullYear() - 1
+    : derived.getFullYear();
+  const earliest = addYearsToDate(derived, -1);
+  const accuracy = anchor.accuracy === 11 ? 10 : anchor.accuracy;
+
+  return {
+    displayYear,
+    earliest: formatYearMonth(earliest),
+    latest: formatYearMonth(derived),
+    accuracy
+  };
+}
+
+function updateBirthYearPreview() {
+  const $preview = $('#dob-preview');
+  if (!$preview.length) return;
+
+  const age = Number(($('#age').val() || '').trim());
+  const dob = ($('#dob').val() || '').trim();
+  const dodRaw = ($('#dod').val() || '').trim();
+  const pubRaw = ($('#ref_pubdate').val() || '').trim();
+
+  $preview.removeClass('is-warning');
+
+  if (dob) {
+    $preview.text('Date of birth will be used as entered.');
+    return;
+  }
+
+  if (!Number.isInteger(age) || age <= 0) {
+    $preview.text('');
+    return;
+  }
+
+  const dodAnchor = parseDateForBirthPreview(dodRaw);
+  const pubAnchor = parseDateForBirthPreview(pubRaw);
+  const anchor = dodAnchor || pubAnchor;
+  const source = dodAnchor ? 'date of death' : (pubAnchor ? 'reference publication date' : '');
+
+  if (!anchor) {
+    if (dodRaw || pubRaw) {
+      $preview
+        .addClass('is-warning')
+        .text('Approximate birth year cannot be previewed from this date text.');
+    } else {
+      $preview.text('');
+    }
+    return;
+  }
+
+  const approx = approximateBirthPreview(anchor, age);
+  $preview.text(
+    `Approximate birth year from ${source}: ${approx.displayYear} ` +
+    `(earliest ${approx.earliest}, latest ${approx.latest}, precision ${approx.accuracy}).`
+  );
+}
+
+updateBirthYearPreview();
 
 
    
