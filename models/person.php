@@ -716,6 +716,89 @@ SPARQL;
 	    return [$demonym, $noun];
 	}
 
+public static function lookupGivenNameItems(string $name, string $lang = 'en', int $limit = 5): array {
+    $name = trim($name);
+    if ($name === '') return [];
+
+    // Q202444 = "given name"
+    // We grab:
+    //   ?item                the name entity
+    //   ?itemLabel           its label in requested lang
+    //   ?class               each P31 value (instance of)
+    //
+    // We'll case-fold the label match, same as before.
+    //
+    // Note: multiple ?class rows per ?item means we'll get repeated
+    // bindings, so we'll group them in PHP.
+    $sparql = "
+SELECT ?item ?itemLabel ?class WHERE {
+  ?item wdt:P31/wdt:P279* wd:Q202444 .
+  ?item rdfs:label ?lbl .
+  FILTER(LCASE(STR(?lbl)) = LCASE(\"" . addslashes($name) . "\"))
+  OPTIONAL { ?item wdt:P31 ?class. }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language '" . addslashes($lang) . ",en,mul'. }
+}
+LIMIT " . intval($limit);
+
+    $rows = sparqlQuery($sparql);
+
+    // We'll build one entry per QID and collect all P31s.
+    $byQid = [];
+
+    foreach ($rows as $r) {
+        $qid = self::extractQidFromUri($r['item'] ?? null);
+        if (!$qid) continue;
+
+        if (!isset($byQid[$qid])) {
+            $byQid[$qid] = [
+                'qid'   => $qid,
+                'label' => $r['itemLabel'] ?? $name,
+                'p31'   => []  // we'll fill this below
+            ];
+        }
+
+        // capture this row's P31 class, if any
+        if (!empty($r['class'])) {
+            $classQid = self::extractQidFromUri($r['class']);
+            if ($classQid && !in_array($classQid, $byQid[$qid]['p31'], true)) {
+                $byQid[$qid]['p31'][] = $classQid;
+            }
+        }
+    }
+
+    // Return as a flat list
+    return array_values($byQid);
+}
+
+
+	public static function lookupFamilyNameItems(string $name, string $lang = 'en', int $limit = 5): array {
+	    $name = trim($name);
+	    if ($name === '') return [];
+
+	    // Q101352 = "family name"
+	    $sparql = "
+	SELECT ?item ?itemLabel WHERE {
+	  ?item wdt:P31/wdt:P279* wd:Q101352 .
+	  ?item rdfs:label ?lbl .
+	  FILTER(LCASE(STR(?lbl)) = LCASE(\"" . addslashes($name) . "\"))
+	  SERVICE wikibase:label { bd:serviceParam wikibase:language '" . addslashes($lang) . ",en,mul'. }
+	}
+	LIMIT " . intval($limit);
+
+	    $rows = sparqlQuery($sparql);
+
+	    $out = [];
+	    foreach ($rows as $r) {
+	        $qid = self::extractQidFromUri($r['item'] ?? null);
+	        if (!$qid) continue;
+
+	        $out[] = [
+	            'qid'   => $qid,
+	            'label' => $r['itemLabel'] ?? $name,
+	        ];
+	    }
+	    return $out;
+	}
 
 
 

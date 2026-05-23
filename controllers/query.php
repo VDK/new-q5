@@ -162,6 +162,37 @@ if (isset($_GET['pv']) && $_GET['pv'] === 'itemsearch') {
 
 
 
+// new minimal routing for name-part lookups
+if (isset($_GET['endpoint']) && $_GET['endpoint'] === 'givenname') {
+    $q    = trim($_GET['q'] ?? '');
+    $lang = $_GET['lang'] ?? 'en';
+
+    if ($q === '') {
+        send_json([]); // no results if empty
+    }
+
+    $out = Person::lookupGivenNameItems($q, $lang);
+    // $out should already be shaped like [ [ 'qid'=>'Q123','label'=>'Amandine' ], ... ]
+    send_json($out);
+}
+
+if (isset($_GET['endpoint']) && $_GET['endpoint'] === 'surname') {
+    $q    = trim($_GET['q'] ?? '');
+    $lang = $_GET['lang'] ?? 'en';
+
+    if ($q === '') {
+        send_json([]);
+    }
+
+    $out = Person::lookupFamilyNameItems($q, $lang);
+    // same shape: [ {qid:'Q...', label:'...'}, ... ]
+    send_json($out);
+}
+
+
+
+
+//IMDB API implementation
 if (isset($_GET['endpoint']) && $_GET['endpoint'] === 'imdb') {
     try {
         $input = $_GET['id'] ?? $_GET['url'] ?? $_GET['q'] ?? '';

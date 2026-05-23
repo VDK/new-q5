@@ -228,12 +228,75 @@ function getActiveExternalPids() {
 function esc(s){ return String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
 
 $('#fullname').on('change', function () {
-  const term = $(this).val().trim();
-  const extp = getActiveExternalPids();            // ← pass the P’s in use
-  $.getJSON('controllers/query.php', { srsearch: term, extp: extp.join(',') })
-    .done(handleSearchResponse)
-    .fail(err => console.error(err));
+  const full = $(this).val().trim();
+  if (!full) return;
+
+  // 0. run the main srsearch request (unchanged)
+  const extp = getActiveExternalPids();
+  $.getJSON('controllers/query.php', {
+    srsearch: full,
+    extp: extp.join(',')
+  })
+  .done(handleSearchResponse)
+  .fail(err => console.error('srsearch fail', err));
+
+  // 1. split into given names + surname locally
+  const { givenParts, surname } = splitNamePartsJS(full);
+
+  // 2. resolve EVERY given name to a QID, assign ordinals 1..n
+  if (Array.isArray(givenParts) && givenParts.length) {
+    givenParts.forEach((givenNameRaw, idx) => {
+      const ordinal = String(idx + 1); // "1", "2", "3", ...
+
+      // ask backend to match this given name string to a Wikidata 'given name' item
+      $.getJSON('controllers/query.php', {
+        endpoint: 'givenname',
+        q: givenNameRaw,
+        lang: LANG
+      })
+      .done(function(list){
+        if (Array.isArray(list) && list.length) {
+          const hit = list[0];
+
+          // IMPORTANT: use the Wikidata label from backend, not givenNameRaw
+          // so capitalization / accents match Wikidata, not the user's typing
+          addStatement('P735', hit.qid, (hit.label || givenNameRaw), {
+            heuristicQ:    'Q97033143', // inferred from full name
+            seriesOrdinal: ordinal,
+            refWanted:     false
+          });
+
+          // gender inference for ordinal === "1" will come later
+        }
+      })
+      .fail(err => console.error('givenname fail', err));
+    });
+  }
+
+  // 3. resolve surname to a QID, once
+  if (surname) {
+    $.getJSON('controllers/query.php', {
+      endpoint: 'surname',
+      q: surname,
+      lang: LANG
+    })
+    .done(function(list){
+      if (Array.isArray(list) && list.length) {
+        const hit = list[0];
+
+        // Again: use Wikidata label from backend result, not the raw substring
+        addStatement('P734', hit.qid, (hit.label || surname), {
+          heuristicQ:    'Q97033143', // inferred from full name
+          seriesOrdinal: null,
+          refWanted:     false
+        });
+      }
+    })
+    .fail(err => console.error('surname fail', err));
+  }
 });
+
+
 
 
 let lastResults = [];
@@ -386,13 +449,25 @@ function normalizeExternal(pid, raw){
 
   // ensure hidden ID fields exist (so we submit IDs, not labels)
   function ensureHiddenInputs($row, idx){
-    if (!$row.find(`input[type="hidden"].prop_pid_${idx}`).length)
-      $row.append(`<input type="hidden" class="prop_pid prop_pid_${idx}" name="pv[${idx}][p]">`);
-    if (!$row.find(`input[type="hidden"].value_qid_${idx}`).length)
-      $row.append(`<input type="hidden" class="value_qid value_qid_${idx}" name="pv[${idx}][v]">`);
-    if (!$row.find(`input[type="hidden"].ext_val_${idx}`).length)
-      $row.append(`<input type="hidden" class="ext_val ext_val_${idx}" name="pv[${idx}][ext]">`);
-  }
+  if (!$row.find(`input[type="hidden"].prop_pid_${idx}`).length)
+    $row.append(`<input type="hidden" class="prop_pid prop_pid_${idx}" name="pv[${idx}][p]">`);
+
+  if (!$row.find(`input[type="hidden"].value_qid_${idx}`).length)
+    $row.append(`<input type="hidden" class="value_qid value_qid_${idx}" name="pv[${idx}][v]">`);
+
+  if (!$row.find(`input[type="hidden"].ext_val_${idx}`).length)
+    $row.append(`<input type="hidden" class="ext_val ext_val_${idx}" name="pv[${idx}][ext]">`);
+
+  // NEW: heuristic QID (“inferred from ...” source)
+  if (!$row.find(`input[type="hidden"].heuristic_${idx}`).length)
+    $row.append(`<input type="hidden" class="heuristic_q heuristic_${idx}" name="pv[${idx}][heuristic]">`);
+
+  // NEW: series ordinal for given names
+  if (!$row.find(`input[type="hidden"].ordinal_${idx}`).length)
+    $row.append(`<input type="hidden" class="ordinal ordinal_${idx}" name="pv[${idx}][ordinal]">`);
+}
+
+
 
   function renumberRow($row, idx, keepValues){
     // IDs & names for visible inputs (remove name so they don't submit labels)
@@ -414,8 +489,9 @@ function normalizeExternal(pid, raw){
     setId($row, 'pv_ref_0',             `pv_ref_${idx}`);
     $row.find(`#pv_ref_${idx}`).attr('name', `pv[${idx}][ref]`);
 
-    $row.find('.prop_pid, .value_qid, .ext_val').remove();
+    $row.find('.prop_pid, .value_qid, .ext_val, .heuristic_q, .ordinal').remove();
     ensureHiddenInputs($row, idx);
+
 
     // clear values & UI
     if (!keepValues) {
@@ -743,7 +819,7 @@ function formAlreadyHasIMDb(exceptRow) {
   return activePids.has(IMDb_PID);
 }
 
-// Minimal PID → human label map (extend as needed)
+// Maps PID -> human label for the property input
 const PID_LABELS = {
   'P106' : 'occupation',
   'P27'  : 'country of citizenship',
@@ -751,24 +827,46 @@ const PID_LABELS = {
   'P20'  : 'place of death',
   'P21'  : 'sex or gender',
   'P734' : 'family name',
-  'P735' : 'given name',
-  // add more…
+  'P735' : 'given name'
+  // extend as needed
 };
 
-function addStatement(pid, qid, label, opts = {}) {
-  if (!pid || !qid) return;
-  const { withRef = false, heuristic = false } = opts;
+// Maps heuristic QID -> short UI badge text
+const HEURISTIC_LABELS = {
+  'Q97033143': 'inferred from full name',
+  'Q69652498': 'inferred from given name'
+  // add more if we introduce other heuristics
+};
 
-  // 1) Avoid duplicates
+function renderHeuristicBadge($row, heuristicQ) {
+  $row.find('.pv-heuristic-badge').remove();
+  if (!heuristicQ) return;
+
+  const txt = HEURISTIC_LABELS[heuristicQ] || 'inferred automatically';
+  const $badge = $('<span class="pv-heuristic-badge"></span>').text(txt);
+  // for now: stick the badge at the end of the row
+  $row.append($badge);
+}
+
+function addStatement(pid, qid, label, opts = {}) {
+  if (!pid || !qid) return null;
+
+  const {
+    refWanted     = false,     // should checkbox "ref" be on
+    heuristicQ    = null,      // Q-id describing the inference source, e.g. 'Q97033143'
+    seriesOrdinal = null       // e.g. '1', '2', '3' for given names
+  } = opts;
+
+  // 1) Avoid duplicates (same P + same Q)
   let exists = false;
   $('#pv_list .pv-row').each(function (i, r) {
     const pVal = $(r).find(`.prop_pid_${i}`).val();
     const vVal = $(r).find(`.value_qid_${i}`).val();
     if (pVal === pid && vVal === qid) { exists = true; return false; }
   });
-  if (exists) return;
+  if (exists) return null;
 
-  // 2) Find empty row or clone a new one
+  // 2) Reuse empty row or clone a new one
   let $free = null;
   $('#pv_list .pv-row').each(function (i, r) {
     const pVal = $(r).find(`.prop_pid_${i}`).val();
@@ -786,34 +884,55 @@ function addStatement(pid, qid, label, opts = {}) {
 
   const i2 = $free.index();
 
-  // 3) Set property (P) — lock if heuristic
+  // 3) Fill property field + lock if inferred
   const propLabel = PID_LABELS[pid] || pid;
   $free.find(`#pv_prop_${i2}`)
        .val(propLabel)
        .addClass('pv-picked')
-       .prop('readonly', heuristic)           // lock P if heuristic
-       .toggleClass('pv-locked', heuristic);  // (optional) style hook
+       .prop('readonly', !!heuristicQ)           // lock P if heuristic-created
+       .toggleClass('pv-locked', !!heuristicQ);
   $free.find(`.prop_pid_${i2}`).val(pid);
 
-  // Always force Q-item UI for heuristic adds (and generally for these)
-  toggleValueUI($free, i2, false, true);      // (stringMode=false, itemMode=true)
+  // Force value side into "item (QID) mode"
+  toggleValueUI($free, i2, false, true);
 
-  // 4) Set value (label shown, QID hidden)
+  // 4) Fill value text and hidden QID
   $free.find(`#pv_value_q_${i2}`)
        .val(label)
        .addClass('pv-picked')
        .data('pickedId', qid);
   $free.find(`.value_qid_${i2}`).val(qid);
 
-  // 5) Reference checkbox: set from withRef (true/false)
-  $free.find(`input[name="pv[${i2}][ref]"]`).prop('checked', !!withRef);
+  // 5) Reference checkbox
+  $free.find(`input[name="pv[${i2}][ref]"]`).prop('checked', !!refWanted);
 
-  // (Optional) mark row meta for later logic
-  if (heuristic) $free.attr('data-heuristic', '1');
-  $free.attr('data-pid', pid);        // keep DOM state in sync
-  recomputeActiveIndex();             // refresh activePids + URL
+  // 6) Store heuristic + ordinal into hidden inputs for POST
+  $free.find(`.heuristic_${i2}`).val(heuristicQ || '');
+  $free.find(`.ordinal_${i2}`).val(seriesOrdinal != null ? String(seriesOrdinal) : '');
 
+  // 7) Keep them as DOM attrs too (helps with later cleanup/reindex/export)
+  if (heuristicQ) {
+    $free.attr('data-heuristic-q', heuristicQ);
+  } else {
+    $free.removeAttr('data-heuristic-q');
+  }
+  if (seriesOrdinal != null) {
+    $free.attr('data-series-ordinal', String(seriesOrdinal));
+  } else {
+    $free.removeAttr('data-series-ordinal');
+  }
+
+  // 8) Badge in UI, only if inferred
+  renderHeuristicBadge($free, heuristicQ);
+
+  // 9) Keep DOM state in sync + recompute activePids/externalPids etc.
+  $free.attr('data-pid', pid);
+  recomputeActiveIndex();
+
+  return $free;
 }
+
+
 
 
 
@@ -859,11 +978,14 @@ function wireExternalIdField($row, idx){
     }
 
     
-    // populate P106 rows (no duplicates)
-    (data.p106 || []).forEach(p => addStatement('P106', p.qid, p.label || p.qid, {
-      withRef: false,
-      heuristic: false
-    }));
+      // populate P106 rows (no duplicates)
+    (data.p106 || []).forEach(p => {
+      addStatement('P106', p.qid, p.label || p.qid, {
+        heuristicQ:    null,   // treat as user-entered for now
+        seriesOrdinal: null,
+        refWanted:     false
+      });
+    });
 
     // Add P27 exactly once (dedupe handled inside addStatement)
     if (data.nationality_qid) {
@@ -871,9 +993,14 @@ function wireExternalIdField($row, idx){
         'P27',
         data.nationality_qid,
         data.nationality_label,
-        { withRef: false, heuristic: false }
+        {
+          heuristicQ:    null,
+          seriesOrdinal: null,
+          refWanted:     false
+        }
       );
     }
+
 
 
 
@@ -1135,6 +1262,54 @@ $(document).off('click', '#desc_apply_btn').on('click', '#desc_apply_btn', funct
     $('#desc_update_checkbox').prop('checked', true);
   }
 });
+
+
+
+/* --- front end matching of given/fam name */ 
+
+function splitNamePartsJS(full) {
+  const tussenvoegsels = [
+    "de la", 'van', 'van de', 'van der', 'van den', 'de', 'den', 'der',
+    'ter', 'ten', 'op', 'onder', 'in', 'aan', 'te', 'tot', 'uit', 'over',
+    'bij', 'von', 'zu', 'del', 'di', 'ó'
+    // add more here; 
+  ];
+
+  const parts = full.trim().split(/\s+/u).filter(Boolean);
+  const total = parts.length;
+  if (total < 2) {
+    return {
+      givenParts: parts,        // ["Cher"] or ["Plato"]
+      surname: ''               // no separate surname
+    };
+  }
+
+  // start surname with last token
+  const surnameParts = [ parts[total - 1] ];
+  let i = total - 2;
+
+  // try to prepend a tussenvoegsel of length 2 or 1
+  if (i >= 0) {
+    // we'll try 2-word match first, then 1-word
+    for (let len = 2; len >= 1; len--) {
+      if (i - len + 1 < 0) continue;
+      const maybe = parts.slice(i - len + 1, i + 1).join(' ');
+      if (tussenvoegsels.includes(maybe.toLowerCase())) {
+        // prepend those words
+        surnameParts.unshift(...parts.slice(i - len + 1, i + 1));
+        i -= len;
+        break;
+      }
+    }
+  }
+
+  const surname = surnameParts.join(' ');
+  const givenParts = parts.slice(0, total - surnameParts.length);
+
+  return { givenParts, surname };
+}
+
+
 
 
 });
