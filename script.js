@@ -374,7 +374,7 @@ function handleSearchResponse (data, append){
   searchState.hasMore = meta.hasMore;
   if (!lastResults.length) return;
 
-  renderSearchResponses(!append);
+  renderSearchResponses(!append || !$('#person_QID').val());
 }
 
 function renderSearchResponses(autoSelect) {
