@@ -93,6 +93,7 @@ require_once 'controllers/notice_controller.php';
 
 <label for="dod">date of death</label>
 <input type="text" id="dod" name="dod" />
+<div id="dod-preview" class="date-preview" aria-live="polite"></div>
 
 <label for="description">short description</label>
 <input type="text" id="description" name="description" />

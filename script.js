@@ -383,7 +383,10 @@ $('#age').on('input', function(){
   updateBirthYearPreview();
 });
 
-$('#dob, #dod, #ref_pubdate').on('input change', updateBirthYearPreview);
+$('#dob, #dod, #ref_pubdate').on('input change', function(){
+  updateDeathDatePreview();
+  updateBirthYearPreview();
+});
 
 function parseDateForBirthPreview(raw) {
   const value = String(raw || '').trim();
@@ -456,6 +459,89 @@ function formatYearMonth(date) {
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}`;
 }
 
+function formatIsoDate(date) {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+function startOfLocalDay(date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+function resolveLastWeekday(raw, anchorDate) {
+  const value = String(raw || '').trim();
+  const match = value.match(/^last\s+([A-Za-z]+)\s*$/i);
+  if (!match) return null;
+
+  const aliases = {
+    sunday: 0,
+    monday: 1,
+    tuesday: 2,
+    thuesday: 2,
+    wednesday: 3,
+    thursday: 4,
+    friday: 5,
+    saturday: 6
+  };
+  const key = match[1].toLowerCase();
+  if (!Object.prototype.hasOwnProperty.call(aliases, key)) return null;
+
+  const anchor = startOfLocalDay(anchorDate || new Date());
+  const target = aliases[key];
+  const diff = (anchor.getDay() - target + 7) % 7;
+  const resolved = new Date(anchor.getTime());
+  resolved.setDate(anchor.getDate() - diff);
+
+  return {
+    date: resolved,
+    weekday: key === 'thuesday' ? 'Tuesday' : key.charAt(0).toUpperCase() + key.slice(1)
+  };
+}
+
+function deathDateAnchorFromInput(raw, pubRaw) {
+  const pubAnchor = parseDateForBirthPreview(pubRaw);
+  const relative = resolveLastWeekday(raw, pubAnchor ? pubAnchor.date : new Date());
+  if (relative) {
+    return {
+      date: relative.date,
+      accuracy: 11,
+      label: formatIsoDate(relative.date),
+      relative
+    };
+  }
+
+  return parseDateForBirthPreview(raw);
+}
+
+function updateDeathDatePreview() {
+  const $preview = $('#dod-preview');
+  if (!$preview.length) return;
+
+  const dodRaw = ($('#dod').val() || '').trim();
+  const pubRaw = ($('#ref_pubdate').val() || '').trim();
+  $preview.removeClass('is-warning');
+
+  if (!dodRaw) {
+    $preview.text('');
+    return;
+  }
+
+  const pubAnchor = parseDateForBirthPreview(pubRaw);
+  const relative = resolveLastWeekday(dodRaw, pubAnchor ? pubAnchor.date : new Date());
+  if (relative) {
+    const anchorLabel = pubAnchor ? 'reference publication date' : 'today';
+    $preview.text(`Resolved date of death: ${formatIsoDate(relative.date)} (${relative.weekday}, from ${anchorLabel}).`);
+    return;
+  }
+
+  if (/^last\s+/i.test(dodRaw)) {
+    $preview
+      .addClass('is-warning')
+      .text('Could not resolve that weekday. Try last Tuesday, last Friday, etc.');
+  } else {
+    $preview.text('');
+  }
+}
+
 function approximateBirthPreview(anchor, age) {
   const derived = addYearsToDate(anchor.date, -age);
   const displayYear = derived.getMonth() < 6
@@ -484,6 +570,11 @@ function updateBirthYearPreview() {
   $preview.removeClass('is-warning');
 
   if (dob) {
+    const circa = dob.match(/^(?:ca\.?|c\.?|circa|approx\.?|approximately)\s*([12]\d{3})$/i);
+    if (circa) {
+      $preview.text(`Approximate birth year will be used as circa ${circa[1]}.`);
+      return;
+    }
     $preview.text('Date of birth will be used as entered.');
     return;
   }
@@ -493,7 +584,7 @@ function updateBirthYearPreview() {
     return;
   }
 
-  const dodAnchor = parseDateForBirthPreview(dodRaw);
+  const dodAnchor = deathDateAnchorFromInput(dodRaw, pubRaw);
   const pubAnchor = parseDateForBirthPreview(pubRaw);
   const anchor = dodAnchor || pubAnchor;
   const source = dodAnchor ? 'date of death' : (pubAnchor ? 'reference publication date' : '');
@@ -516,6 +607,7 @@ function updateBirthYearPreview() {
   );
 }
 
+updateDeathDatePreview();
 updateBirthYearPreview();
 
 

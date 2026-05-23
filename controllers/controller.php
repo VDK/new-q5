@@ -171,7 +171,10 @@ function handle_form_submission() {
   //end DOD
   //DOB
   $dob = trim(strip_tags($_POST['dob']));
-  if (preg_match('/^[12]\d{3}$/', $dob)){
+  if (preg_match('/^(?:ca\.?|c\.?|circa|approx\.?|approximately)\s*([12]\d{3})$/i', $dob, $m)){
+    $person1->setApproxDOBYear($m[1]);
+  }
+  elseif (preg_match('/^[12]\d{3}$/', $dob)){
     $person1->setDOB($dob."-01-01", 9);
   }
   elseif(strtotime($dob) != false){

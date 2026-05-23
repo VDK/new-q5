@@ -17,6 +17,7 @@ class Person
 	private $assumedGender = null; // from the first given name's Wikidata item
 	private $doDAccuracy = 10;
 	private $doBAccuracy = "APROX";
+	private $doBApproxYearOnly = false;
 
 	function __construct()
 	{
@@ -80,6 +81,16 @@ class Person
 		if (trim($value) != ''){
 			$this->doB = DateTime::createFromFormat("Y-m-d",date('Y-m-d',  strtotime($value)));
 			$this->doBAccuracy = $accuracy;
+			$this->doBApproxYearOnly = false;
+		}
+	}
+
+	public function setApproxDOBYear($year){
+		$year = trim(strip_tags((string)$year));
+		if (preg_match('/^[12]\d{3}$/', $year)){
+			$this->doB = DateTime::createFromFormat("Y-m-d", $year . "-01-01");
+			$this->doBAccuracy = "APROX";
+			$this->doBApproxYearOnly = true;
 		}
 	}
 
@@ -93,6 +104,9 @@ class Person
 		}
 		if ($this->doB != null && $format == 'qs'){
 			if ($this->doBAccuracy == "APROX"){
+				if ($this->doBApproxYearOnly) {
+					return "P569|+".$this->doB->format("Y").'-00-00T00:00:00Z/9|P1480|Q5727902';
+				}
 				$year = $this->doB->format("Y"); 
 				//shift aproximate dob to a year earlier in the first six months of the year
 				if ((int)$this->doB->format("n") < 7){
