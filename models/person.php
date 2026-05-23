@@ -569,21 +569,16 @@ SPARQL;
 		            $grouped[$qid]['hasPeerageId'] = $b['hasPeerageId']['value'] === 'true';
 		        }
 
-		        // dates
-		        if (!empty($b['dob']['value'])) {
-		            $grouped[$qid]['dateOfBirth'] = substr($b['dob']['value'], 0, 10);
-		        }
-		        if (!empty($b['dod']['value'])) {
-		            $grouped[$qid]['dateOfDeath'] = substr($b['dod']['value'], 0, 10);
-		        }
-		        if (!empty($b['floruit']['value'])) {
-		            $grouped[$qid]['floruit'] = substr($b['floruit']['value'], 0, 10);
-		        }
-		        if (!empty($b['workPeriodStart']['value'])) {
-		            $grouped[$qid]['workPeriodStart'] = substr($b['workPeriodStart']['value'], 0, 10);
-		        }
-		        if (!empty($b['workPeriodEnd']['value'])) {
-		            $grouped[$qid]['workPeriodEnd'] = substr($b['workPeriodEnd']['value'], 0, 10);
+		        foreach ([
+		            'dob' => 'dateOfBirth',
+		            'dod' => 'dateOfDeath',
+		            'floruit' => 'floruit',
+		            'workPeriodStart' => 'workPeriodStart',
+		            'workPeriodEnd' => 'workPeriodEnd',
+		        ] as $binding => $field) {
+		            if (!empty($b[$binding]['value'])) {
+		                $grouped[$qid][$field] = substr($b[$binding]['value'], 0, 10);
+		            }
 		        }
 
 		        // image + thumb

@@ -398,24 +398,7 @@ function renderSearchResponses(autoSelect) {
 
   const frag = document.createDocumentFragment();
   for (const item of filteredResults) {
-    const li = document.createElement('li');
-    li.className = `block-2 option${item.qitem === selectedQid ? ' selected' : ''}`;
-    li.setAttribute('qid', item.qitem);
-    if (item.imageThumb){
-      li.style.backgroundImage = `url('${item.imageThumb}')`;
-      li.style.backgroundRepeat = 'no-repeat';
-      li.style.backgroundPosition = 'left top';
-      li.setAttribute('image','true');
-    }
-    let html = `<a target="_blank" href="https://wikidata.org/wiki/${esc(item.qitem)}">${esc(item.itemLabel || item.qitem)}</a>`;
-    const years = candidateYearLabel(item);
-    if (years){
-      html += ` (${esc(years)})`;
-    }
-    if (item.description_suggest_en_noun) html += ' ' + esc(item.description_suggest_en_noun);
-    li.innerHTML = html;
-    li.addEventListener('click', selectOption);
-    frag.appendChild(li);
+    frag.appendChild(buildSearchResponseItem(item, item.qitem === selectedQid));
   }
   $responses[0].appendChild(frag);
   renderLoadMoreSearchControl();
@@ -423,6 +406,26 @@ function renderSearchResponses(autoSelect) {
   if (autoSelect) {
     tryAutoSelectFromForm();
   }
+}
+
+function buildSearchResponseItem(item, selected) {
+  const li = document.createElement('li');
+  li.className = `block-2 option${selected ? ' selected' : ''}`;
+  li.setAttribute('qid', item.qitem);
+
+  if (item.imageThumb){
+    li.style.backgroundImage = `url('${item.imageThumb}')`;
+    li.style.backgroundRepeat = 'no-repeat';
+    li.style.backgroundPosition = 'left top';
+    li.setAttribute('image','true');
+  }
+
+  const years = candidateYearLabel(item);
+  const yearText = years ? ` (${esc(years)})` : '';
+  const description = item.description_suggest_en_noun ? ` ${esc(item.description_suggest_en_noun)}` : '';
+  li.innerHTML = `<a target="_blank" href="https://wikidata.org/wiki/${esc(item.qitem)}">${esc(item.itemLabel || item.qitem)}</a>${yearText}${description}`;
+  li.addEventListener('click', selectOption);
+  return li;
 }
 
 function renderLoadMoreSearchControl() {
