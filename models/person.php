@@ -891,7 +891,7 @@ LIMIT " . intval($limit);
 	SELECT ?item ?itemLabel WHERE {
 	  ?item wdt:P31/wdt:P279* wd:Q101352 .
 	  ?item rdfs:label ?lbl .
-	  FILTER(LCASE(STR(?lbl)) = LCASE(\"" . addslashes($name) . "\"))
+	  FILTER(STR(?lbl) = \"" . addslashes($name) . "\")
 	  SERVICE wikibase:label { bd:serviceParam wikibase:language '" . addslashes($lang) . ",en,mul'. }
 	}
 	LIMIT " . intval($limit);
