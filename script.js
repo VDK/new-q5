@@ -235,7 +235,9 @@ $('#fullname').on('change', function () {
   const extp = getActiveExternalPids();
   $.getJSON('controllers/query.php', {
     srsearch: full,
-    extp: extp.join(',')
+    extp: extp.join(','),
+    offset: 0,
+    limit: 15
   })
   .done(handleSearchResponse)
   .fail(err => console.error('srsearch fail', err));
@@ -301,8 +303,14 @@ $('#fullname').on('change', function () {
 
 let lastResults = [];
 
+function normalizeMatcherResponse(data) {
+  if (Array.isArray(data)) return data;
+  if (!data || !Array.isArray(data.matches)) return [];
+  return data.matches;
+}
+
 function handleSearchResponse (data){
-  lastResults = Array.isArray(data) ? data : [];
+  lastResults = normalizeMatcherResponse(data);
   if (!lastResults.length) return;
 
   $("#possible_match").show();

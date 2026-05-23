@@ -17,6 +17,8 @@ $langPref   = ['en','mul','nl'];
 
 if (isset($_GET['srsearch'])) {
     $term = trim($_GET['srsearch'] ?? '');
+    $offset = max(0, intval($_GET['offset'] ?? 0));
+    $limit = max(1, min(50, intval($_GET['limit'] ?? 15)));
     $extp = [];
     if (!empty($_GET['extp'])) {
         // extp can be "P345,P214" or repeated extp[]=P345&extp[]=P214
@@ -28,8 +30,7 @@ if (isset($_GET['srsearch'])) {
         $extp = array_values(array_unique($extp));
     }
 
-    $qids = Person::searchHumanQids($term, 10);
-    $data = Person::fetchMetadata($qids, $extp);   // ← pass P’s
+    $data = Person::searchHumanMatches($term, $extp, $offset, $limit);
     send_json($data);
     exit;
 }

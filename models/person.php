@@ -344,31 +344,55 @@ SPARQL;
 
 	//MVC search result
 
-    /** Fast search: MediaWiki search returns QIDs for humans only */
+    /** Fast search: MediaWiki search returns QIDs for humans only. */
 		public static function searchHumanQids(string $term, int $limit = 20): array {
-		    $term = trim($term);
-		    if ($term === '') return [];
+		    return self::searchHumanCandidates($term, 0, $limit)['qids'];
+		}
 
-		    // escape just the double quotes for phrase search
-		    $phrase = str_replace('"', '\"', $term);
+		public static function searchHumanMatches(string $term, array $extPids = [], int $offset = 0, int $limit = 15): array {
+		    $candidates = self::searchHumanCandidates($term, $offset, $limit);
+		    $matches = self::fetchMetadata($candidates['qids'], $extPids);
+
+		    return [
+		        'matches' => $matches,
+		        'offset' => $candidates['offset'],
+		        'limit' => $candidates['limit'],
+		        'totalHits' => $candidates['totalHits'],
+		        'hasMore' => ($candidates['offset'] + $candidates['limit']) < $candidates['totalHits'],
+		    ];
+		}
+
+		protected static function searchHumanCandidates(string $term, int $offset = 0, int $limit = 15): array {
+		    $term = trim($term);
+		    $offset = max(0, $offset);
+		    $limit = max(1, min(50, $limit));
+		    if ($term === '') {
+		        return ['qids' => [], 'offset' => $offset, 'limit' => $limit, 'totalHits' => 0];
+		    }
 
 		    $vars = [
-		        'action'  => 'query',
-		        'list'    => 'search',
-		        'utf8'    => 'true',
-		        'format'  => 'json',
-		        'srlimit' => $limit,
-		        // exact phrase + human constraint
-		        'srsearch'=> 'haswbstatement:P31=Q5 "' . $phrase . '"',
+		        'action'   => 'query',
+		        'list'     => 'search',
+		        'utf8'     => 'true',
+		        'format'   => 'json',
+		        'srlimit'  => $limit,
+		        'sroffset' => $offset,
+		        'srsearch' => 'haswbstatement:"P31=Q5" ' . $term,
 		    ];
 		    $resp = wd_api_query($vars);
 
 		    $qids = [];
 		    foreach (($resp['query']['search'] ?? []) as $r) {
 		        $t = $r['title'] ?? '';
-		        if ($t) $qids[] = $t;
+		        if (preg_match('/^Q\d+$/', $t)) $qids[] = $t;
 		    }
-		    return array_values(array_unique($qids));
+
+		    return [
+		        'qids' => array_values(array_unique($qids)),
+		        'offset' => $offset,
+		        'limit' => $limit,
+		        'totalHits' => intval($resp['query']['searchinfo']['totalhits'] ?? 0),
+		    ];
 		}
 
 
@@ -418,7 +442,7 @@ SPARQL;
 		    }
 
 		    $sparql = "
-		SELECT ?item ?itemLabel ?occupation ?occupationLabel ?country ?countryLabel ?dob ?dod ?image ?desc $selectExt
+		SELECT ?item ?itemLabel ?occupation ?occupationLabel ?country ?countryLabel ?dob ?dod ?image ?desc ?sitelinks ?isSportsPerson ?hasOrcid ?hasPeerageId $selectExt
 		WHERE {
 		  VALUES ?item { wd:" . implode(' wd:', $qids) . " }
 		  OPTIONAL { ?item wdt:P106 ?occupation. }
@@ -426,6 +450,24 @@ SPARQL;
 		  OPTIONAL { ?item wdt:P569 ?dob. }
 		  OPTIONAL { ?item wdt:P570 ?dod. }
 		  OPTIONAL { ?item wdt:P18  ?image. }
+		  OPTIONAL { ?item wikibase:sitelinks ?sitelinks. }
+		  OPTIONAL {
+		    { ?item wdt:P641 ?sport. } UNION
+		    { ?item wdt:P1532 ?countryForSport. } UNION
+		    { ?item wdt:P106/wdt:P279* wd:Q2066131. }
+		    BIND(true AS ?isSportsPerson_)
+		  }
+		  BIND(COALESCE(?isSportsPerson_, false) AS ?isSportsPerson)
+		  OPTIONAL {
+		    ?item wdt:P496 ?orcid.
+		    BIND(true AS ?hasOrcid_)
+		  }
+		  BIND(COALESCE(?hasOrcid_, false) AS ?hasOrcid)
+		  OPTIONAL {
+		    ?item wdt:P4638 ?peerageId.
+		    BIND(true AS ?hasPeerageId_)
+		  }
+		  BIND(COALESCE(?hasPeerageId_, false) AS ?hasPeerageId)
 		  $optionalExt
 		  OPTIONAL { ?item schema:description ?desc FILTER (LANG(?desc) = 'en') }
 		  SERVICE wikibase:label { bd:serviceParam wikibase:language 'en,mul'. }
@@ -445,10 +487,16 @@ SPARQL;
 		                'country'     => [],
 		                'occupation_qids'  => [],
 		                'nationality_qids' => [],
+		                'occupations'  => [],
+		                'countries'    => [],
 		                'dateOfBirth' => null,
 		                'dateOfDeath' => null,
 		                'image'       => null,
 		                'imageThumb'  => null,
+		                'sitelinks'    => 0,
+		                'isSportsPerson' => false,
+		                'hasOrcid'     => false,
+		                'hasPeerageId' => false,
 		                'external'    => [],     // e.g. [ 'P345' => ['nm1234567'] ]
 		                'descriptionEn' => null,
 		                'description_suggest_en_demonym' => null,
@@ -468,12 +516,37 @@ SPARQL;
 		        if (!empty($b['occupation']['value'])) {
 		            if ($oq = self::extractQidFromUri($b['occupation']['value'])) {
 		                $grouped[$qid]['occupation_qids'][] = $oq;
+		                if (!empty($b['occupationLabel']['value'])) {
+		                    $grouped[$qid]['occupations'][$oq] = [
+		                        'id' => $oq,
+		                        'label' => $b['occupationLabel']['value'],
+		                    ];
+		                }
 		            }
 		        }
 		        if (!empty($b['country']['value'])) {
 		            if ($cq = self::extractQidFromUri($b['country']['value'])) {
 		                $grouped[$qid]['nationality_qids'][] = $cq;
+		                if (!empty($b['countryLabel']['value'])) {
+		                    $grouped[$qid]['countries'][$cq] = [
+		                        'id' => $cq,
+		                        'label' => $b['countryLabel']['value'],
+		                    ];
+		                }
 		            }
+		        }
+
+		        if (isset($b['sitelinks']['value'])) {
+		            $grouped[$qid]['sitelinks'] = intval($b['sitelinks']['value']);
+		        }
+		        if (isset($b['isSportsPerson']['value'])) {
+		            $grouped[$qid]['isSportsPerson'] = $b['isSportsPerson']['value'] === 'true';
+		        }
+		        if (isset($b['hasOrcid']['value'])) {
+		            $grouped[$qid]['hasOrcid'] = $b['hasOrcid']['value'] === 'true';
+		        }
+		        if (isset($b['hasPeerageId']['value'])) {
+		            $grouped[$qid]['hasPeerageId'] = $b['hasPeerageId']['value'] === 'true';
 		        }
 
 		        // dates
@@ -521,6 +594,8 @@ SPARQL;
 		        $g['country']          = array_values(array_unique($g['country']));
 		        $g['occupation_qids']  = array_values(array_unique($g['occupation_qids']));
 		        $g['nationality_qids'] = array_values(array_unique($g['nationality_qids']));
+		        $g['occupations']      = array_values($g['occupations']);
+		        $g['countries']        = array_values($g['countries']);
 		       	$countryLabel = $g['country'][0] ?? null;
 						$natInfo   = is_string($countryLabel) ? self::inferNationalityFromLabel($countryLabel)
 						                                      : ['demonym'=>null,'natPhrase'=>null];
@@ -535,7 +610,14 @@ SPARQL;
 
 		  
 
-		    return array_values($grouped);
+		    $ordered = [];
+		    foreach ($qids as $qid) {
+		        if (isset($grouped[$qid])) {
+		            $ordered[] = $grouped[$qid];
+		        }
+		    }
+
+		    return $ordered;
 		}
 
 		private static function pickOne(?array $arr): ?string {
