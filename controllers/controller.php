@@ -266,6 +266,9 @@ LAST|P31|Q5";
       if ($val === '') continue;
 
       $line = $p . '|' . $val;
+      if ($p === 'P735' && !empty($row['ordinal'])) {
+        $line .= '|P1545|"' . $row['ordinal'] . '"';
+      }
       $qs  .= appendProp(
         $person1->getQID(),
         $line,

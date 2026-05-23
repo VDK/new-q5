@@ -5,9 +5,10 @@ function normalize_pv_from_post($pv_raw): array {
   if (!is_array($pv_raw)) return [];
   $is_booly = static fn($x) => in_array((string)$x, ['0','1','on','off'], true);
 
-  $mk = static function($p,$v,$ext,$ref) use ($is_booly) {
+  $mk = static function($p,$v,$ext,$ref,$ordinal='') use ($is_booly) {
     $p = trim((string)$p);
     $v = trim((string)$v);
+    $ordinal = trim((string)$ordinal);
 
     // ext can be a flag or the actual external-id value
     $ext_raw = (string)($ext ?? '');
@@ -21,24 +22,26 @@ function normalize_pv_from_post($pv_raw): array {
       'v'   => $v,
       'ext' => $ext_flag,
       'ref' => isset($ref) && !in_array((string)$ref, ['0','off',''], true),
+      'ordinal' => preg_match('/^\d+$/', $ordinal) ? $ordinal : '',
     ];
   };
 
   // rows: pv[0][p]...
   if (isset($pv_raw[0]) || (is_array(reset($pv_raw)) && array_key_exists('p', reset($pv_raw)))) {
     $out = [];
-    foreach ($pv_raw as $row) $out[] = $mk($row['p'] ?? '', $row['v'] ?? '', $row['ext'] ?? '', $row['ref'] ?? '');
+    foreach ($pv_raw as $row) $out[] = $mk($row['p'] ?? '', $row['v'] ?? '', $row['ext'] ?? '', $row['ref'] ?? '', $row['ordinal'] ?? '');
     return $out;
   }
 
-  // parallel arrays: pv[p][], pv[v][], pv[ext][], pv[ref][]
+  // parallel arrays: pv[p][], pv[v][], pv[ext][], pv[ref][], pv[ordinal][]
   $P = $pv_raw['p']   ?? [];
   $V = $pv_raw['v']   ?? [];
   $E = $pv_raw['ext'] ?? [];
   $R = $pv_raw['ref'] ?? [];
-  $n = max(count($P), count($V), count($E), count($R));
+  $O = $pv_raw['ordinal'] ?? [];
+  $n = max(count($P), count($V), count($E), count($R), count($O));
   $out = [];
-  for ($i=0; $i<$n; $i++) $out[] = $mk($P[$i] ?? '', $V[$i] ?? '', $E[$i] ?? '', $R[$i] ?? '');
+  for ($i=0; $i<$n; $i++) $out[] = $mk($P[$i] ?? '', $V[$i] ?? '', $E[$i] ?? '', $R[$i] ?? '', $O[$i] ?? '');
   return $out;
 }
 
