@@ -638,6 +638,7 @@ function candidateLifeBounds(item) {
   const years = [
     yearFromDateString(item.dateOfBirth),
     yearFromDateString(item.dateOfDeath),
+    yearFromDateString(item.dateOfBaptism),
     yearFromDateString(item.floruit),
     yearFromDateString(item.workPeriodStart),
     yearFromDateString(item.workPeriodEnd)
@@ -685,7 +686,10 @@ function candidateYearLabel(item) {
   }
 
   const floruit = yearFromDateString(item.floruit);
-  return floruit ? `fl. ${floruit}` : '';
+  if (floruit) return `fl. ${floruit}`;
+
+  const baptismYear = yearFromDateString(item.dateOfBaptism);
+  return baptismYear ? `bapt. ${baptismYear}` : '';
 }
 
 function startOfLocalDay(date) {

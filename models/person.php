@@ -456,13 +456,14 @@ SPARQL;
 		    }
 
 		    $sparql = "
-		SELECT ?item ?itemLabel ?occupation ?occupationLabel ?country ?countryLabel ?dob ?dod ?floruit ?workPeriodStart ?workPeriodEnd ?image ?desc ?sitelinks ?isSportsPerson ?hasOrcid ?hasPeerageId $selectExt
+		SELECT ?item ?itemLabel ?occupation ?occupationLabel ?country ?countryLabel ?dob ?dod ?baptism ?floruit ?workPeriodStart ?workPeriodEnd ?image ?desc ?sitelinks ?isSportsPerson ?hasOrcid ?hasPeerageId $selectExt
 		WHERE {
 		  VALUES ?item { wd:" . implode(' wd:', $qids) . " }
 		  OPTIONAL { ?item wdt:P106 ?occupation. }
 		  OPTIONAL { ?item wdt:P27  ?country. }
 		  OPTIONAL { ?item wdt:P569 ?dob. }
 		  OPTIONAL { ?item wdt:P570 ?dod. }
+		  OPTIONAL { ?item wdt:P1636 ?baptism. }
 		  OPTIONAL { ?item wdt:P1317 ?floruit. }
 		  OPTIONAL { ?item wdt:P2031 ?workPeriodStart. }
 		  OPTIONAL { ?item wdt:P2032 ?workPeriodEnd. }
@@ -508,6 +509,7 @@ SPARQL;
 		                'countries'    => [],
 		                'dateOfBirth' => null,
 		                'dateOfDeath' => null,
+		                'dateOfBaptism' => null,
 		                'floruit' => null,
 		                'workPeriodStart' => null,
 		                'workPeriodEnd' => null,
@@ -572,6 +574,7 @@ SPARQL;
 		        foreach ([
 		            'dob' => 'dateOfBirth',
 		            'dod' => 'dateOfDeath',
+		            'baptism' => 'dateOfBaptism',
 		            'floruit' => 'floruit',
 		            'workPeriodStart' => 'workPeriodStart',
 		            'workPeriodEnd' => 'workPeriodEnd',
