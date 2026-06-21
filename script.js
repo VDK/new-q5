@@ -635,20 +635,41 @@ function yearFromDateString(raw) {
 }
 
 function candidateLifeBounds(item) {
-  const years = [
-    yearFromDateString(item.dateOfBirth),
-    yearFromDateString(item.dateOfDeath),
-    yearFromDateString(item.dateOfBaptism),
-    yearFromDateString(item.floruit),
-    yearFromDateString(item.workPeriodStart),
-    yearFromDateString(item.workPeriodEnd)
-  ].filter(year => year !== null);
+  const assumedMaxAge = 110;
+  const assumedYearsAfterWorkStart = 80;
+  const assumedYearsAfterWorkEnd = 30;
+  const birthYear = yearFromDateString(item.dateOfBirth);
+  const baptismYear = yearFromDateString(item.dateOfBaptism);
+  const deathYear = yearFromDateString(item.dateOfDeath);
+  const floruitYear = yearFromDateString(item.floruit);
+  const workPeriodStartYear = yearFromDateString(item.workPeriodStart);
+  const workPeriodEndYear = yearFromDateString(item.workPeriodEnd);
+  const earliest = birthYear !== null
+    ? birthYear
+    : (baptismYear !== null
+      ? baptismYear
+      : (workPeriodStartYear !== null ? workPeriodStartYear : floruitYear));
+  let latest = deathYear;
 
-  if (!years.length) return null;
+  if (latest === null) {
+    if (birthYear !== null) {
+      latest = birthYear + assumedMaxAge;
+    } else if (baptismYear !== null) {
+      latest = baptismYear + assumedMaxAge;
+    } else if (workPeriodEndYear !== null) {
+      latest = workPeriodEndYear + assumedYearsAfterWorkEnd;
+    } else if (floruitYear !== null) {
+      latest = floruitYear + assumedYearsAfterWorkStart;
+    } else if (workPeriodStartYear !== null) {
+      latest = workPeriodStartYear + assumedYearsAfterWorkStart;
+    }
+  }
+
+  if (earliest === null && latest === null) return null;
 
   return {
-    earliest: Math.min(...years),
-    latest: Math.max(...years)
+    earliest,
+    latest
   };
 }
 
@@ -657,7 +678,9 @@ function candidateHasLifeEvidenceForYear(item, filter) {
   const bounds = candidateLifeBounds(item);
   if (!bounds) return true;
   const year = filter.year;
-  return bounds.earliest <= year && bounds.latest >= year;
+  if (bounds.earliest !== null && year < bounds.earliest) return false;
+  if (bounds.latest !== null && year > bounds.latest) return false;
+  return true;
 }
 
 function filterResultsByEnteredDates(results) {
